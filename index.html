@@ -1286,8 +1286,10 @@
     var SUPA_URL = 'https://hoidjteqxuwdyprhcmee.supabase.co';
     var SUPA_KEY = 'sb_publishable_19tc11IDUM8x9xHHpT6RpA_T8RzfvZL';
     var supa = window.supabase.createClient(SUPA_URL, SUPA_KEY);
-    var emailUtilisateur = localStorage.getItem('lumo_email') || null;
+    var emailUtilisateur = null;
+    try { localStorage.removeItem('lumo_email'); } catch(e) {}
 
+    /* Charge les données de la personne connectée (la base ne renvoie que les siennes) */
     async function chargerDepuisSupabase(email) {
         try {
             var res = await supa.from('utilisateurs').select('*').eq('email', email).maybeSingle();
@@ -1297,20 +1299,49 @@
                 db.meds     = res.data.meds     || db.meds;
                 sauverLocalement(db);
                 majEnTete();
+                return true;
             }
         } catch(e) { console.log('Supabase load error', e); }
+        return false;
     }
 
     async function sauverDansSupabase() {
         if (!emailUtilisateur) return;
         try {
-            await supa.from('utilisateurs').upsert({
+            var r = await supa.from('utilisateurs').upsert({
                 email:    emailUtilisateur,
                 prenom:   db.prenom,
                 contacts: db.contacts,
                 meds:     db.meds
             }, { onConflict: 'email' });
+            if (r.error) console.log('Supabase save error', r.error);
         } catch(e) { console.log('Supabase save error', e); }
+    }
+
+    /* Une fois connectée : récupérer ses données, ou envoyer celles du téléphone */
+    async function apresConnexion(session) {
+        if (!session || !session.user || !session.user.email) return;
+        var dejaConnecte = (emailUtilisateur === session.user.email.toLowerCase());
+        emailUtilisateur = session.user.email.toLowerCase();
+        if (dejaConnecte) return;
+        var trouve = await chargerDepuisSupabase(emailUtilisateur);
+        if (!trouve) await sauverDansSupabase();
+        var ecran = document.getElementById('ecran-login');
+        if (ecran) ecran.style.display = 'none';
+        majEnTete();
+        if (window._loginCallback) { window._loginCallback(); window._loginCallback = null; }
+    }
+
+    supa.auth.getSession().then(function(r) { if (r.data && r.data.session) apresConnexion(r.data.session); });
+    supa.auth.onAuthStateChange(function(evenement, session) {
+        if (session) apresConnexion(session);
+        if (evenement === 'SIGNED_OUT') emailUtilisateur = null;
+    });
+
+    async function seDeconnecter() {
+        await supa.auth.signOut();
+        emailUtilisateur = null;
+        alert('Vous êtes déconnectée de la sauvegarde en ligne. Vos informations restent sur ce téléphone.');
     }
 
     var _sauvegarderOriginal = sauvegarderDonnees;
@@ -1347,7 +1378,7 @@
             <text x="65" y="108" text-anchor="middle" font-family="Times New Roman,serif" font-size="16" font-weight="700" font-style="italic" fill="#1C1C1E" letter-spacing="1">lumo</text>
         </svg>
         <div style="font-family:'DM Serif Display',serif;font-size:26px;color:#1C1C1E;margin-bottom:8px;">Bienvenue sur Lumo</div>
-        <div id="login-msg-context" style="display:none;background:#EAF0FB;color:#2A5DAA;padding:10px 16px;border-radius:10px;font-size:14px;margin-bottom:12px;text-align:center;line-height:1.5;">Pour sauvegarder vos informations personnelles,<br>entrez votre email ci-dessous.</div>
+        <div id="login-msg-context" style="display:none;background:#EAF0FB;color:#2A5DAA;padding:10px 16px;border-radius:10px;font-size:14px;margin-bottom:12px;text-align:center;line-height:1.5;">Pour retrouver vos informations sur tous vos appareils,<br>entrez votre email : vous recevrez un code.</div>
         <div style="font-size:15px;color:#6B6B6B;margin-bottom:20px;text-align:center;line-height:1.6;">Vos données seront accessibles<br>sur tous vos appareils.</div>
         <input type="email" id="login-email" placeholder="votre@email.fr" style="
             width:100%; max-width:360px;
@@ -1358,13 +1389,33 @@
             margin-bottom:14px; box-sizing:border-box;
         ">
         <div id="login-msg" style="font-size:14px;color:#B85C38;margin-bottom:14px;min-height:20px;"></div>
-        <button onclick="seConnecter()" style="
+        <button id="btn-envoyer-code" onclick="seConnecter()" style="
             width:100%; max-width:360px; padding:18px;
             background:#2E7D6B; color:white; border:none;
             border-radius:14px; font-size:18px;
             font-family:'DM Sans',Arial,sans-serif;
             font-weight:600; cursor:pointer;
-        ">Continuer →</button>
+        ">Recevoir mon code →</button>
+        <div id="etape-code" style="display:none;width:100%;max-width:360px;text-align:center;">
+            <div style="font-size:15px;color:#1C1C1E;margin:6px 0 12px;line-height:1.6;">Nous venons de vous envoyer un email.<br>Tapez le <b>code</b> qu'il contient,<br>ou appuyez sur le lien de l'email.</div>
+            <input type="text" id="login-code" inputmode="numeric" autocomplete="one-time-code" maxlength="10" placeholder="Code reçu par email" style="
+                width:100%; padding:16px 18px; font-size:22px; letter-spacing:4px; text-align:center;
+                font-family:'DM Sans',Arial,sans-serif;
+                border:1.5px solid #E5E1DB; border-radius:14px; background:white;
+                margin-bottom:14px; box-sizing:border-box;
+            ">
+            <button onclick="verifierCode()" style="
+                width:100%; padding:18px;
+                background:#2E7D6B; color:white; border:none;
+                border-radius:14px; font-size:18px;
+                font-family:'DM Sans',Arial,sans-serif;
+                font-weight:600; cursor:pointer;
+            ">Valider le code ✓</button>
+        </div>
+        <button onclick="document.getElementById('ecran-login').style.display='none'" style="
+            margin-top:14px; background:none; border:none; color:#6B6B6B;
+            font-size:16px; font-family:'DM Sans',Arial,sans-serif; cursor:pointer; text-decoration:underline;
+        ">Plus tard</button>
         <p style="font-size:12px;color:#9A9A9A;margin-top:20px;text-align:center;line-height:1.6;">
             Vos données sont privées et stockées<br>de façon sécurisée en Europe 🇪🇺
         </p>
@@ -1372,24 +1423,30 @@
 
     async function seConnecter() {
         var email = document.getElementById('login-email').value.trim().toLowerCase();
-        if (!email || !email.includes('@')) {
-            document.getElementById('login-msg').innerText = 'Veuillez entrer un email valide.';
+        var msg = document.getElementById('login-msg');
+        if (!email || !email.includes('@')) { msg.innerText = 'Veuillez entrer un email valide.'; return; }
+        msg.innerText = 'Envoi en cours...';
+        var r = await supa.auth.signInWithOtp({ email: email, options: { emailRedirectTo: window.location.origin } });
+        if (r.error) {
+            msg.innerText = "L'email n'a pas pu être envoyé. Réessayez dans quelques minutes.";
+            console.log(r.error);
             return;
         }
-        document.getElementById('login-msg').innerText = 'Connexion en cours...';
-        emailUtilisateur = email;
-        localStorage.setItem('lumo_email', email);
-        await chargerDepuisSupabase(email);
-        document.getElementById('ecran-login').style.display = 'none';
-        document.getElementById('login-msg-context').style.display = 'none';
-        majEnTete();
-        if (window._loginCallback) { window._loginCallback(); window._loginCallback = null; }
+        window._emailEnAttente = email;
+        msg.innerText = '';
+        document.getElementById('btn-envoyer-code').style.display = 'none';
+        document.getElementById('etape-code').style.display = 'block';
     }
 
-    // Ne plus afficher le login au démarrage
-    // On charge les données si déjà connecté
-    if (emailUtilisateur) {
-        chargerDepuisSupabase(emailUtilisateur);
+    async function verifierCode() {
+        var code = document.getElementById('login-code').value.replace(/\s/g, '');
+        var msg = document.getElementById('login-msg');
+        if (!code) { msg.innerText = 'Tapez le code reçu par email.'; return; }
+        msg.innerText = 'Vérification...';
+        var r = await supa.auth.verifyOtp({ email: window._emailEnAttente, token: code, type: 'email' });
+        if (r.error) { msg.innerText = 'Ce code ne fonctionne pas. Vérifiez-le ou demandez-en un nouveau.'; return; }
+        msg.innerText = '';
+        await apresConnexion(r.data.session);
     }
 
     function afficherLoginSiNecessaire(callback) {
@@ -1406,346 +1463,6 @@
 
 </div>
 
-<!-- Scripts de l'app -->
-<script>
-    /* ── DONNÉES ── */
-    function chargerDonnees() {
-        try { var d = localStorage.getItem('lumo_v14'); return d ? JSON.parse(d) : null; }
-        catch(e) { return null; }
-    }
-    function sauverLocalement(data) {
-        try { localStorage.setItem('lumo_v14', JSON.stringify(data)); } catch(e) {}
-    }
-
-    var db = chargerDonnees() || {
-        prenom: "",
-        contacts: [{ nom: "", tel: "" }, { nom: "", tel: "" }],
-        meds: [{ heure: "08:00", jourDernierePrise: "" }, { heure: "12:00", jourDernierePrise: "" }]
-    };
-
-    /* ── EN-TÊTE ── */
-    function salutation() {
-        var h = new Date().getHours();
-        return (h >= 6 && h < 18) ? "Bonjour" : "Bonsoir";
-    }
-    function majEnTete() {
-        var now = new Date();
-        document.getElementById('heure-header').innerText =
-            now.getHours().toString().padStart(2,'0') + ':' + now.getMinutes().toString().padStart(2,'0');
-        document.getElementById('accueil-header').innerText = db.prenom
-            ? salutation() + ', ' + db.prenom + ' 👋'
-            : salutation() + ' !';
-    }
-    setInterval(majEnTete, 1000);
-    majEnTete();
-
-    /* ── SOS ── */
-    function demanderConfirmationSOS() {
-        document.getElementById('sos-confirm').style.display = 'flex';
-    }
-
-    /* ── CONFIG ── */
-    
-
-    function renderContacts() {
-        var html = '';
-        db.contacts.forEach(function(c, i) {
-            html += '<div class="ligne-med">' +
-                '<input type="text" class="champ" id="c-nom-'+i+'" value="'+esc(c.nom)+'" placeholder="Nom">' +
-                '<input type="tel" class="champ" id="c-tel-'+i+'" value="'+esc(c.tel)+'" placeholder="Téléphone">' +
-                '<button class="btn-suppr" onclick="supprimerContact('+i+')" title="Supprimer">🗑</button>' +
-            '</div>';
-        });
-        document.getElementById('liste-config-contacts').innerHTML = html;
-    }
-
-    function renderMeds() {
-        var html = '';
-        db.meds.forEach(function(m, i) {
-            html += '<div class="ligne-med">' +
-                '<input type="text" class="champ" id="m-nom-'+i+'" value="'+esc(m.nom||'')+'" placeholder="Nom du médicament">' +
-                '<input type="time" class="champ" id="m-heure-'+i+'" value="'+esc(m.heure)+'" style="max-width:130px;">' +
-                '<button class="btn-suppr" onclick="supprimerMed('+i+')" title="Supprimer">🗑</button>' +
-            '</div>';
-        });
-        document.getElementById('liste-config-meds').innerHTML = html;
-    }
-
-    function ajouterContact() {
-        db.contacts.push({ nom: '', tel: '' });
-        renderContacts();
-    }
-    function supprimerContact(i) {
-        db.contacts.splice(i, 1);
-        renderContacts();
-    }
-    function ajouterMedicament() {
-        db.meds.push({ nom: '', heure: '08:00', jourDernierePrise: '' });
-        renderMeds();
-    }
-    function supprimerMed(i) {
-        db.meds.splice(i, 1);
-        renderMeds();
-    }
-
-    
-
-    /* ── MÉDICAMENTS ── */
-    function marquerMed(i) {
-        var auj = new Date().toLocaleDateString();
-        db.meds[i].jourDernierePrise = (db.meds[i].jourDernierePrise === auj) ? '' : auj;
-        sauverLocalement(db);
-        ouvrir('sante');
-    }
-
-    /* ── ÉCRANS DÉTAIL ── */
-    var TITRES = { parler:'💬 Appeler mes proches', sortir:'🌸 Voir du monde', quartier:'🏡 Mon Quartier', sante:'💊 Ma Santé' };
-
-    function ouvrir(type) {
-        document.getElementById('titre-detail').innerText = TITRES[type] || '';
-        var zone = document.getElementById('corps-detail');
-        var html = '';
-        var auj = new Date().toLocaleDateString();
-
-        if (type === 'parler') {
-            var nb = 0;
-            var isMobile = /Android|iPhone|iPad|iPod/i.test(navigator.userAgent);
-            db.contacts.forEach(function(c) {
-                if (!c.nom) return;
-                nb++;
-                if (c.tel) {
-                    var btnAppel = isMobile
-                        ? '<a href="tel:'+c.tel+'" class="btn-act btn-act-appel">📞 Appeler</a>'
-                        : '<div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;">' +
-                          '<span style="font-size:17px;font-weight:600;color:var(--texte);">'+c.tel+'</span>' +
-                          '<button class="btn-act btn-act-info" onclick="navigator.clipboard.writeText(\''+c.tel+'\').then(function(){alert(\'Numéro copié !\')})" title="Copier le numéro">📋 Copier</button>' +
-                          '</div>';
-                    html += card(c.nom, isMobile ? '' : '💡 Sur ordinateur — composez ce numéro sur votre téléphone', btnAppel);
-                } else {
-                    html += card(c.nom, '⚠️ Numéro manquant — ajoutez-le dans ⚙️', '<span class="btn-act btn-act-warn">Compléter</span>', true);
-                }
-            });
-            if (!nb) html = '<div style="background:var(--blanc);border:1.5px dashed var(--bordure);border-radius:var(--rayon);padding:28px 22px;text-align:center;margin-top:10px;"><div style="font-size:36px;margin-bottom:12px;">👤</div><div style="font-size:18px;font-weight:600;color:var(--texte);margin-bottom:8px;">Aucun contact enregistré</div><div style="font-size:15px;color:var(--texte-deux);line-height:1.6;">Appuyez sur « ⚙️ Mes infos »<br>en haut à droite pour ajouter vos proches.</div></div>';
-        }
-
-        else if (type === 'sortir') {
-            var isMobile = /Android|iPhone|iPad|iPod/i.test(navigator.userAgent);
-            function btnAsso(tel, site) {
-                var btns = '';
-                if (tel) btns += isMobile
-                    ? '<a href="tel:'+tel+'" class="btn-act btn-act-appel" style="margin-bottom:4px;">📞 Appeler</a>'
-                    : '<button class="btn-act btn-act-info" onclick="navigator.clipboard.writeText(\''+tel+'\').then(function(){alert(\'Numéro copié : '+tel+'\')})">📋 '+tel+'</button>';
-                if (site) btns += '<a href="'+site+'" target="_blank" class="btn-act btn-act-site" style="margin-left:6px;">🌐 Site</a>';
-                return '<div style="display:flex;gap:6px;flex-wrap:wrap;justify-content:flex-end;">'+btns+'</div>';
-            }
-            html =
-                card('Tango','Jeunes étudiants à domicile — compagnie, courses, promenades', btnAsso('0173732965','https://www.tango-seniors.fr')) +
-                card('Petits Frères des Pauvres','Bénévoles de confiance — visites, sorties, vacances', btnAsso('','https://www.petitsfreresdespauvres.fr')) +
-                card("Solitud'Écoute","Une oreille amicale, gratuit, 7j/7", btnAsso('0800474788','')) +
-                card('Monalisa','900 équipes citoyennes partout en France', btnAsso('','https://www.monalisa-asso.fr')) +
-                card('Ensemble2générations','Compagnie intergénérationnelle de quartier', btnAsso('','https://ensemble2generations.fr')) +
-                card('Club Senior mairie','Activités locales organisées par la mairie','<button class="btn-act btn-act-info" onclick="alert(\'Renseignez-vous à l\\\'accueil de votre mairie ou auprès du CCAS.\')">ℹ️ Info</button>');
-        }
-
-        else if (type === 'quartier') {
-            html = '<div id="meteo-res"><div style="color:var(--texte-deux);font-size:15px;padding:10px 0;">⏳ Chargement de la météo…</div></div>' +
-                card('Portage de repas','Repas livrés à domicile — contactez votre CCAS local','<button class="btn-act btn-act-info" onclick="alert(\'Contactez le CCAS de votre mairie : il organise le portage de repas.\')">ℹ️ Info</button>') +
-                card('Aide à domicile','APA, services d\'aide — renseignements sur vos droits','<button class="btn-act btn-act-info" onclick="alert(\'Contactez le CCAS de votre mairie ou le point d\\\'information seniors de votre département.\')">ℹ️ Info</button>') +
-                card('Bibliothèque','Portage de livres à domicile','<button class="btn-act btn-act-info" onclick="alert(\'Contactez la médiathèque ou la mairie de votre commune.\')">ℹ️ Info</button>') +
-                card('Téléassistance','Bracelet d\'alarme — renseignez-vous auprès de votre caisse de retraite','<button class="btn-act btn-act-info" onclick="alert(\'Contactez votre caisse de retraite ou le CCAS de votre mairie pour les aides.\')">ℹ️ Info</button>');
-            zone.innerHTML = html;
-            document.getElementById('details').style.display = 'flex';
-            obtenirMeteo();
-            return;
-        }
-
-        else if (type === 'sante') {
-            if (!db.meds.length) {
-                html = '<p style="color:var(--texte-deux);font-size:17px;padding:10px 0;">Aucun médicament enregistré.<br>Appuyez sur ⚙️ pour en ajouter.</p>';
-            } else {
-                db.meds.forEach(function(m, i) {
-                    var fait = (m.jourDernierePrise === auj);
-                    var label = m.heure ? 'À prendre à ' + m.heure : 'Heure non précisée';
-                    html += card(
-                        (m.nom || 'Médicament ' + (i+1)),
-                        label,
-                        '<button class="btn-act btn-act-pris '+(fait?'fait':'')+'" onclick="marquerMed('+i+')">'+(fait?'✅ Pris aujourd\'hui':'⬜ Marquer comme pris')+'</button>'
-                    );
-                });
-            }
-        }
-
-        zone.innerHTML = html;
-        document.getElementById('details').style.display = 'flex';
-    }
-
-    /* Fabrique une info-card */
-    function card(nom, sub, actionHtml, warn) {
-        return '<div class="info-card'+(warn?' style="border-color:#F0D080;"':'')+'">' +
-            '<div style="flex:1 1 170px;min-width:0;">' +
-            '<span class="info-card-nom">'+nom+'</span>' +
-            (sub ? '<span class="info-card-sub">'+sub+'</span>' : '') +
-            '</div>' +
-            '<div style="flex-shrink:0;">'+actionHtml+'</div>' +
-        '</div>';
-    }
-
-    /* ── MÉTÉO ── */
-    function obtenirMeteo() {
-        var res = document.getElementById('meteo-res');
-        if (!res) return;
-        if (!navigator.geolocation) {
-            res.innerHTML = '<p style="color:var(--texte-deux);font-size:14px;">GPS non disponible.</p>';
-            return;
-        }
-        navigator.geolocation.getCurrentPosition(function(pos) {
-            fetch('https://api.open-meteo.com/v1/forecast?latitude='+pos.coords.latitude+'&longitude='+pos.coords.longitude+'&current_weather=true')
-            .then(function(r){ return r.json(); })
-            .then(function(data){
-                var temp = Math.round(data.current_weather.temperature);
-                var conseil = temp < 12 ? '🧥 Prenez un bon manteau !'
-                            : temp < 19 ? '🧣 Un gilet léger suffira.'
-                            : '☀️ Tenue légère, profitez-en !';
-                res.innerHTML =
-                    '<div class="meteo-card">' +
-                    '<div class="meteo-temp">'+temp+'°C</div>' +
-                    '<div class="meteo-conseil">'+conseil+'</div>' +
-                    '</div>';
-            })
-            .catch(function(){
-                res.innerHTML = '<p style="color:var(--texte-deux);font-size:14px;">Météo indisponible pour le moment.</p>';
-            });
-        }, function(){
-            res.innerHTML = '<p style="color:var(--texte-deux);font-size:14px;">Localisation désactivée — météo impossible.</p>';
-        }, { timeout: 8000 });
-    }
-
-    /* ── UTILITAIRES ── */
-    function fermerEcran(id) { document.getElementById(id).style.display = 'none'; }
-    function esc(s) { return (s||'').replace(/"/g,'&quot;').replace(/'/g,'&#39;'); }
-</script>
-<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
-<script>
-    var SUPA_URL = 'https://hoidjteqxuwdyprhcmee.supabase.co';
-    var SUPA_KEY = 'sb_publishable_19tc11IDUM8x9xHHpT6RpA_T8RzfvZL';
-    var supa = window.supabase.createClient(SUPA_URL, SUPA_KEY);
-    var emailUtilisateur = localStorage.getItem('lumo_email') || null;
-
-    async function chargerDepuisSupabase(email) {
-        try {
-            var res = await supa.from('utilisateurs').select('*').eq('email', email).maybeSingle();
-            if (res.data) {
-                db.prenom   = res.data.prenom   || '';
-                db.contacts = res.data.contacts || db.contacts;
-                db.meds     = res.data.meds     || db.meds;
-                sauverLocalement(db);
-                majEnTete();
-            }
-        } catch(e) { console.log('Supabase load error', e); }
-    }
-
-    async function sauverDansSupabase() {
-        if (!emailUtilisateur) return;
-        try {
-            await supa.from('utilisateurs').upsert({
-                email:    emailUtilisateur,
-                prenom:   db.prenom,
-                contacts: db.contacts,
-                meds:     db.meds
-            }, { onConflict: 'email' });
-        } catch(e) { console.log('Supabase save error', e); }
-    }
-
-    var _sauvegarderOriginal = sauvegarderDonnees;
-    sauvegarderDonnees = async function() {
-        _sauvegarderOriginal();
-        await sauverDansSupabase();
-    };
-
-    var _marquerMedOriginal = marquerMed;
-    marquerMed = async function(i) {
-        _marquerMedOriginal(i);
-        await sauverDansSupabase();
-    };
-
-    /* Injecter l'écran de login */
-    document.body.insertAdjacentHTML('beforeend', `
-    <div id="ecran-login" style="
-        display:none; position:fixed; top:0; left:0;
-        width:100%; height:100%;
-        background:var(--fond);
-        z-index:9999;
-        flex-direction:column;
-        align-items:center;
-        justify-content:center;
-        padding:30px;
-    ">
-        <svg width="80" height="80" viewBox="0 0 130 130" style="margin-bottom:20px;">
-            <path d="M65 8 A57 57 0 0 1 122 65" fill="none" stroke="#3D7EBF" stroke-width="12" stroke-linecap="round"/>
-            <path d="M122 65 A57 57 0 0 1 65 122" fill="none" stroke="#B85C38" stroke-width="12" stroke-linecap="round"/>
-            <path d="M65 122 A57 57 0 0 1 8 65" fill="none" stroke="#2E7D6B" stroke-width="12" stroke-linecap="round"/>
-            <path d="M8 65 A57 57 0 0 1 65 8" fill="none" stroke="#8B5E8B" stroke-width="12" stroke-linecap="round"/>
-            <circle cx="65" cy="65" r="42" fill="#FFFBF7"/>
-            <path d="M65 48 C65 48 48 37 41 48 C34 59 48 70 65 83 C82 70 96 59 89 48 C82 37 65 48 65 48Z" fill="#B85C38"/>
-            <text x="65" y="108" text-anchor="middle" font-family="Times New Roman,serif" font-size="16" font-weight="700" font-style="italic" fill="#1C1C1E" letter-spacing="1">lumo</text>
-        </svg>
-        <div style="font-family:'DM Serif Display',serif;font-size:26px;color:#1C1C1E;margin-bottom:8px;">Bienvenue sur Lumo</div>
-        <div id="login-msg-context" style="display:none;background:#EAF0FB;color:#2A5DAA;padding:10px 16px;border-radius:10px;font-size:14px;margin-bottom:12px;text-align:center;line-height:1.5;">Pour sauvegarder vos informations personnelles,<br>entrez votre email ci-dessous.</div>
-        <div style="font-size:15px;color:#6B6B6B;margin-bottom:20px;text-align:center;line-height:1.6;">Vos données seront accessibles<br>sur tous vos appareils.</div>
-        <input type="email" id="login-email" placeholder="votre@email.fr" style="
-            width:100%; max-width:360px;
-            padding:16px 18px; font-size:18px;
-            font-family:'DM Sans',Arial,sans-serif;
-            border:1.5px solid #E5E1DB;
-            border-radius:14px; background:white;
-            margin-bottom:14px; box-sizing:border-box;
-        ">
-        <div id="login-msg" style="font-size:14px;color:#B85C38;margin-bottom:14px;min-height:20px;"></div>
-        <button onclick="seConnecter()" style="
-            width:100%; max-width:360px; padding:18px;
-            background:#2E7D6B; color:white; border:none;
-            border-radius:14px; font-size:18px;
-            font-family:'DM Sans',Arial,sans-serif;
-            font-weight:600; cursor:pointer;
-        ">Continuer →</button>
-        <p style="font-size:12px;color:#9A9A9A;margin-top:20px;text-align:center;line-height:1.6;">
-            Vos données sont privées et stockées<br>de façon sécurisée en Europe 🇪🇺
-        </p>
-    </div>`);
-
-    async function seConnecter() {
-        var email = document.getElementById('login-email').value.trim().toLowerCase();
-        if (!email || !email.includes('@')) {
-            document.getElementById('login-msg').innerText = 'Veuillez entrer un email valide.';
-            return;
-        }
-        document.getElementById('login-msg').innerText = 'Connexion en cours...';
-        emailUtilisateur = email;
-        localStorage.setItem('lumo_email', email);
-        await chargerDepuisSupabase(email);
-        document.getElementById('ecran-login').style.display = 'none';
-        document.getElementById('login-msg-context').style.display = 'none';
-        majEnTete();
-        if (window._loginCallback) { window._loginCallback(); window._loginCallback = null; }
-    }
-
-    // Ne plus afficher le login au démarrage
-    // On charge les données si déjà connecté
-    if (emailUtilisateur) {
-        chargerDepuisSupabase(emailUtilisateur);
-    }
-
-    function afficherLoginSiNecessaire(callback) {
-        if (emailUtilisateur) {
-            if (callback) callback();
-            return;
-        }
-        // Montrer l'écran login avec message contextuel
-        document.getElementById('login-msg-context').style.display = 'block';
-        document.getElementById('ecran-login').style.display = 'flex';
-        window._loginCallback = callback;
-    }
-</script>
 
 <script>
 function afficherApp() {
