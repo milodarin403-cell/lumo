@@ -1209,14 +1209,10 @@
         }
 
         else if (type === 'quartier') {
-            html = '<div id="meteo-res"><div style="color:var(--texte-deux);font-size:15px;padding:10px 0;">⏳ Chargement de la météo…</div></div>' +
-                card('Portage de repas','Repas livrés à domicile — contactez votre CCAS local','<button class="btn-act btn-act-info" onclick="alert(\'Contactez le CCAS de votre mairie : il organise le portage de repas.\')">ℹ️ Info</button>') +
-                card('Aide à domicile','APA, services d\'aide — renseignements sur vos droits','<button class="btn-act btn-act-info" onclick="alert(\'Contactez le CCAS de votre mairie ou le point d\\\'information seniors de votre département.\')">ℹ️ Info</button>') +
-                card('Bibliothèque','Portage de livres à domicile','<button class="btn-act btn-act-info" onclick="alert(\'Contactez la médiathèque ou la mairie de votre commune.\')">ℹ️ Info</button>') +
-                card('Téléassistance','Bracelet d\'alarme — renseignez-vous auprès de votre caisse de retraite','<button class="btn-act btn-act-info" onclick="alert(\'Contactez votre caisse de retraite ou le CCAS de votre mairie pour les aides.\')">ℹ️ Info</button>');
-            zone.innerHTML = html;
+            zone.innerHTML = '<div id="meteo-res"><div style="color:var(--texte-deux);font-size:15px;padding:10px 0;">⏳ Chargement de la météo…</div></div><div id="services-res"></div>';
             document.getElementById('details').style.display = 'flex';
             obtenirMeteo();
+            afficherServices();
             return;
         }
 
@@ -1279,6 +1275,141 @@
         }, function(){
             res.innerHTML = '<p style="color:var(--texte-deux);font-size:14px;">Localisation désactivée — météo impossible.</p>';
         }, { timeout: 8000 });
+    }
+
+    /* ── SERVICES DE PROXIMITÉ (annuaire officiel service-public.gouv.fr) ── */
+    var ANNUAIRE = 'https://api-lannuaire.service-public.gouv.fr/api/explore/v2.1/catalog/datasets/';
+
+    function telVersLien(t) {
+        var c = (t || '').replace(/[^0-9+]/g, '');
+        if (c.indexOf('+33') === 0) c = '0' + c.slice(3);
+        return c;
+    }
+    function telLisible(t) {
+        var c = telVersLien(t);
+        if (/^0\d{9}$/.test(c)) return c.replace(/(\d{2})(?=\d)/g, '$1 ').trim();
+        return t;
+    }
+    function distanceKm(a, b, c, d) {
+        var r = Math.PI / 180, x = (d - b) * r * Math.cos((a + c) / 2 * r), y = (c - a) * r;
+        return Math.sqrt(x * x + y * y) * 6371;
+    }
+    function lireJSON(v) { try { return typeof v === 'string' ? JSON.parse(v) : (v || []); } catch (e) { return []; } }
+
+    function formulaireCommune(message) {
+        return '<div class="info-card" style="display:block;">' +
+            '<span class="info-card-nom">📍 Vos services près de chez vous</span>' +
+            '<span class="info-card-sub" style="display:block;margin:4px 0 12px;">' + (message || 'Indiquez votre commune pour voir les vrais numéros de votre mairie, de votre CCAS et du point d\'information seniors.') + '</span>' +
+            '<input type="text" id="commune-saisie" class="champ" placeholder="Votre commune ou code postal" style="width:100%;margin-bottom:10px;" onkeydown="if(event.key===\'Enter\')chercherCommune()">' +
+            '<button class="btn-act btn-act-appel" style="width:100%;" onclick="chercherCommune()">Rechercher</button>' +
+            '<div id="commune-choix" style="margin-top:10px;"></div>' +
+        '</div>';
+    }
+
+    async function chercherCommune() {
+        var q = (document.getElementById('commune-saisie').value || '').trim();
+        var zoneChoix = document.getElementById('commune-choix');
+        if (q.length < 2) { zoneChoix.innerHTML = '<p style="color:var(--texte-deux);font-size:14px;">Tapez au moins 2 lettres.</p>'; return; }
+        zoneChoix.innerHTML = '<p style="color:var(--texte-deux);font-size:14px;">⏳ Recherche…</p>';
+        var url = /^\d{5}$/.test(q)
+            ? 'https://geo.api.gouv.fr/communes?codePostal=' + q + '&fields=nom,code,codesPostaux,centre&limit=8'
+            : 'https://geo.api.gouv.fr/communes?nom=' + encodeURIComponent(q) + '&fields=nom,code,codesPostaux,centre&boost=population&limit=6';
+        try {
+            var liste = await (await fetch(url)).json();
+            if (!liste.length) { zoneChoix.innerHTML = '<p style="color:var(--texte-deux);font-size:14px;">Aucune commune trouvée. Vérifiez l\'orthographe.</p>'; return; }
+            window._communesTrouvees = liste;
+            zoneChoix.innerHTML = '<p style="font-size:14px;color:var(--texte-deux);margin-bottom:6px;">Appuyez sur votre commune :</p>' +
+                liste.map(function(c, i) {
+                    return '<button class="btn-act btn-act-info" style="display:block;width:100%;text-align:left;margin-bottom:8px;" onclick="choisirCommune(' + i + ')">' +
+                        c.nom + ' <span style="font-weight:400;">(' + (c.codesPostaux || [''])[0] + ')</span></button>';
+                }).join('');
+        } catch (e) {
+            zoneChoix.innerHTML = '<p style="color:var(--texte-deux);font-size:14px;">Pas de connexion internet. Réessayez plus tard.</p>';
+        }
+    }
+
+    function choisirCommune(i) {
+        var c = window._communesTrouvees[i];
+        db.commune = { nom: c.nom, code: c.code, cp: (c.codesPostaux || [''])[0],
+                       lat: c.centre ? c.centre.coordinates[1] : null, lon: c.centre ? c.centre.coordinates[0] : null };
+        db.servicesCache = null;
+        sauverLocalement(db);
+        afficherServices();
+    }
+
+    function changerCommune() {
+        db.commune = null; db.servicesCache = null; sauverLocalement(db);
+        afficherServices();
+    }
+
+    async function chargerServices(commune) {
+        var types = ['mairie', 'ccas', 'cias', 'clic', 'france_services'];
+        var w = 'code_insee_commune="' + commune.code + '" and code_type_service_local in (' + types.map(function(t){ return '"' + t + '"'; }).join(',') + ')';
+        var comp = await (await fetch(ANNUAIRE + 'api-lannuaire-administration-locale-competence-geographique/records?limit=100&where=' + encodeURIComponent(w))).json();
+        var typeParId = {};
+        (comp.results || []).forEach(function(r) { lireJSON(r.id_service_local).forEach(function(id) { typeParId[id] = r.code_type_service_local; }); });
+        var ids = Object.keys(typeParId);
+        if (!ids.length) return [];
+        var w2 = 'id in (' + ids.map(function(i){ return '"' + i + '"'; }).join(',') + ')';
+        var det = await (await fetch(ANNUAIRE + 'api-lannuaire-administration/records?limit=100&select=id,nom,telephone,adresse&where=' + encodeURIComponent(w2))).json();
+        var parType = {};
+        (det.results || []).forEach(function(r) {
+            var tel = (lireJSON(r.telephone)[0] || {}).valeur;
+            if (!tel) return;
+            var adr = lireJSON(r.adresse).filter(function(a){ return a.type_adresse === 'Adresse'; })[0] || lireJSON(r.adresse)[0] || {};
+            var dist = (commune.lat && adr.latitude) ? distanceKm(commune.lat, commune.lon, parseFloat(adr.latitude), parseFloat(adr.longitude)) : 999;
+            var t = typeParId[r.id];
+            if (t === 'cias') t = 'ccas';
+            var item = { type: t, nom: r.nom, tel: tel, adresse: [adr.numero_voie, adr.code_postal, adr.nom_commune].filter(Boolean).join(' '), dist: dist };
+            if (!parType[t] || item.dist < parType[t].dist) parType[t] = item;
+        });
+        return ['mairie', 'ccas', 'clic', 'france_services'].map(function(t){ return parType[t]; }).filter(Boolean);
+    }
+
+    var LIBELLES_SERVICES = {
+        mairie: ['🏛️ Votre mairie', 'Toutes vos démarches, activités et clubs seniors de la commune.'],
+        ccas: ['🤝 CCAS (action sociale)', 'Portage de repas, aide à domicile, aides financières, téléassistance.'],
+        clic: ['👵 Point d\'information seniors', 'Conseils gratuits sur le maintien à domicile, l\'APA et les aides.'],
+        france_services: ['🗂️ France services', 'Aide gratuite pour vos démarches : retraite, impôts, santé, internet.']
+    };
+
+    async function afficherServices() {
+        var zone = document.getElementById('services-res');
+        if (!zone) return;
+        if (!db.commune) { zone.innerHTML = formulaireCommune(); return; }
+        var entete = '<div style="display:flex;justify-content:space-between;align-items:center;margin:18px 0 10px;gap:10px;">' +
+            '<span style="font-size:17px;font-weight:600;">📍 ' + db.commune.nom + '</span>' +
+            '<button class="btn-act btn-act-info" style="padding:8px 12px;font-size:14px;" onclick="changerCommune()">Changer</button></div>';
+        var cache = db.servicesCache;
+        var frais = cache && cache.code === db.commune.code && (Date.now() - cache.date < 30 * 24 * 3600 * 1000);
+        if (!frais) zone.innerHTML = entete + '<p style="color:var(--texte-deux);font-size:15px;">⏳ Recherche des services de votre commune…</p>';
+        try {
+            if (!frais) {
+                var liste = await chargerServices(db.commune);
+                db.servicesCache = { code: db.commune.code, date: Date.now(), liste: liste };
+                sauverLocalement(db);
+                cache = db.servicesCache;
+            }
+        } catch (e) {
+            if (!cache || cache.code !== db.commune.code) {
+                zone.innerHTML = entete + '<p style="color:var(--texte-deux);font-size:15px;">Impossible de charger les services sans connexion internet. Réessayez plus tard.</p>';
+                return;
+            }
+        }
+        var items = cache.liste || [];
+        var html = entete;
+        if (!items.length) html += '<p style="color:var(--texte-deux);font-size:15px;">Aucun service trouvé pour cette commune. Contactez votre mairie.</p>';
+        items.forEach(function(it) {
+            var lib = LIBELLES_SERVICES[it.type] || ['', ''];
+            html += '<div class="info-card" style="display:block;">' +
+                '<span class="info-card-nom">' + lib[0] + '</span>' +
+                '<span class="info-card-sub" style="display:block;margin:2px 0 6px;">' + lib[1] + '</span>' +
+                '<span class="info-card-sub" style="display:block;margin-bottom:10px;">' + it.nom + (it.adresse ? '<br>' + it.adresse : '') + '</span>' +
+                '<a href="tel:' + telVersLien(it.tel) + '" class="btn-act btn-act-appel" style="display:block;">📞 ' + telLisible(it.tel) + '</a>' +
+            '</div>';
+        });
+        html += '<p style="color:var(--texte-deux);font-size:12px;margin-top:6px;">Source : annuaire officiel de l\'administration (service-public.gouv.fr).</p>';
+        zone.innerHTML = html;
     }
 
     /* ── UTILITAIRES ── */
