@@ -299,12 +299,13 @@
             display: flex;
             justify-content: space-between;
             align-items: center;
-            padding: 0 18px;
-            height: 80px;
+            padding: 10px 14px;
+            min-height: 96px;
+            gap: 10px;
             background: var(--blanc);
             border-bottom: 1px solid var(--bordure);
         }
-        .infos-haut { display: flex; flex-direction: column; align-items: center; flex: 1; }
+        .infos-haut { display: flex; flex-direction: column; align-items: center; flex: 1; min-width: 0; text-align: center; }
         #heure-header {
             font-family: 'DM Serif Display', serif;
             font-size: 36px;
@@ -465,6 +466,7 @@
             justify-content: space-between;
             align-items: center;
             gap: 14px;
+            flex-wrap: wrap;
             border: 1px solid var(--bordure);
             box-shadow: 0 1px 4px rgba(0,0,0,0.04);
         }
@@ -639,7 +641,7 @@
         /* Tablette (768px et plus) */
         @media (min-width: 768px) {
             body, html { overflow: auto; }
-            header { height: 90px; padding: 0 32px; }
+            header { min-height: 100px; padding: 10px 32px; }
             #heure-header { font-size: 42px; }
             #accueil-header { font-size: 17px; }
             .sos-rond { width: 78px; height: 78px; font-size: 14px; }
@@ -919,7 +921,8 @@
         <a href="mailto:contact@lumo-seniors.fr">Nous contacter</a> · 
         <a href="#">Devenir partenaire</a>
     </p>
-    <p style="margin-top:16px;font-size:12px;">© 2026 Lumo · Tous droits réservés</p>
+    <p style="margin-top:16px;font-size:12px;">Lumo ne remplace pas un service de téléassistance ni un avis médical. En cas d'urgence, appelez le 15 ou le 112.</p>
+    <p style="margin-top:8px;font-size:12px;">© 2026 Lumo · Tous droits réservés</p>
 </footer>
 
 
@@ -957,7 +960,7 @@
             align-items:center;
             gap:6px;
         ">⚙️ Mes infos</button>
-        <button class="sos-rond" onclick="demanderConfirmationSOS()" style="width:58px;height:58px;font-size:12px;">🆘<br>URGENCE</button>
+        <button class="sos-rond" onclick="demanderConfirmationSOS()" style="width:58px;height:58px;font-size:12px;">🆘<br>SOS</button>
     </div>
 </header>
 
@@ -1057,7 +1060,7 @@
             now.getHours().toString().padStart(2,'0') + ':' + now.getMinutes().toString().padStart(2,'0');
         document.getElementById('accueil-header').innerText = db.prenom
             ? salutation() + ', ' + db.prenom + ' 👋'
-            : salutation() + ' — pensez à compléter vos réglages ⚙️';
+            : salutation() + ' !';
     }
     setInterval(majEnTete, 1000);
     majEnTete();
@@ -1092,7 +1095,8 @@
         var html = '';
         db.meds.forEach(function(m, i) {
             html += '<div class="ligne-med">' +
-                '<input type="time" class="champ" id="m-heure-'+i+'" value="'+esc(m.heure)+'" style="max-width:140px;">' +
+                '<input type="text" class="champ" id="m-nom-'+i+'" value="'+esc(m.nom||'')+'" placeholder="Nom du médicament">' +
+                '<input type="time" class="champ" id="m-heure-'+i+'" value="'+esc(m.heure)+'" style="max-width:130px;">' +
                 '<button class="btn-suppr" onclick="supprimerMed('+i+')" title="Supprimer">🗑</button>' +
             '</div>';
         });
@@ -1108,7 +1112,7 @@
         renderContacts();
     }
     function ajouterMedicament() {
-        db.meds.push({ heure: '08:00', jourDernierePrise: '' });
+        db.meds.push({ nom: '', heure: '08:00', jourDernierePrise: '' });
         renderMeds();
     }
     function supprimerMed(i) {
@@ -1127,6 +1131,8 @@
         db.meds.forEach(function(m, i) {
             var h = document.getElementById('m-heure-'+i);
             if (h) m.heure = h.value;
+            var nm = document.getElementById('m-nom-'+i);
+            if (nm) m.nom = nm.value.trim();
         });
         sauverLocalement(db);
         majEnTete();
@@ -1174,7 +1180,7 @@
                     html += card(c.nom, '⚠️ Numéro manquant — ajoutez-le dans ⚙️', '<span class="btn-act btn-act-warn">Compléter</span>', true);
                 }
             });
-            if (!nb) html = '<div style="background:var(--blanc);border:1.5px dashed var(--bordure);border-radius:var(--rayon);padding:28px 22px;text-align:center;margin-top:10px;"><div style="font-size:36px;margin-bottom:12px;">👤</div><div style="font-size:18px;font-weight:600;color:var(--texte);margin-bottom:8px;">Aucun contact enregistré</div><div style="font-size:15px;color:var(--texte-deux);line-height:1.6;">Appuyez sur ⚙️ en haut à gauche<br>pour ajouter vos proches.</div></div>';
+            if (!nb) html = '<div style="background:var(--blanc);border:1.5px dashed var(--bordure);border-radius:var(--rayon);padding:28px 22px;text-align:center;margin-top:10px;"><div style="font-size:36px;margin-bottom:12px;">👤</div><div style="font-size:18px;font-weight:600;color:var(--texte);margin-bottom:8px;">Aucun contact enregistré</div><div style="font-size:15px;color:var(--texte-deux);line-height:1.6;">Appuyez sur « ⚙️ Mes infos »<br>en haut à droite pour ajouter vos proches.</div></div>';
         }
 
         else if (type === 'sortir') {
@@ -1189,19 +1195,19 @@
             }
             html =
                 card('Tango','Jeunes étudiants à domicile — compagnie, courses, promenades', btnAsso('0173732965','https://www.tango-seniors.fr')) +
-                card('Petits Frères des Pauvres','Bénévoles de confiance — visites, sorties, vacances', btnAsso('0800833822','https://www.petitsfreresdespauvres.fr')) +
+                card('Petits Frères des Pauvres','Bénévoles de confiance — visites, sorties, vacances', btnAsso('','https://www.petitsfreresdespauvres.fr')) +
                 card("Solitud'Écoute","Une oreille amicale, gratuit, 7j/7", btnAsso('0800474788','')) +
                 card('Monalisa','900 équipes citoyennes partout en France', btnAsso('','https://www.monalisa-asso.fr')) +
                 card('Ensemble2générations','Compagnie intergénérationnelle de quartier', btnAsso('','https://ensemble2generations.fr')) +
-                card('Club Senior mairie','Activités locales organisées par la mairie', btnAsso('3939',''));
+                card('Club Senior mairie','Activités locales organisées par la mairie','<button class="btn-act btn-act-info" onclick="alert(\'Renseignez-vous à l\\\'accueil de votre mairie ou auprès du CCAS.\')">ℹ️ Info</button>');
         }
 
         else if (type === 'quartier') {
             html = '<div id="meteo-res"><div style="color:var(--texte-deux);font-size:15px;padding:10px 0;">⏳ Chargement de la météo…</div></div>' +
-                card('Portage de repas','Repas livrés à domicile — contactez votre CCAS local','<a href="tel:3977" class="btn-act btn-act-info">📞 3977</a>') +
-                card('Aide à domicile','APA, services d\'aide — renseignements sur vos droits','<a href="tel:3977" class="btn-act btn-act-info">📞 3977</a>') +
+                card('Portage de repas','Repas livrés à domicile — contactez votre CCAS local','<button class="btn-act btn-act-info" onclick="alert(\'Contactez le CCAS de votre mairie : il organise le portage de repas.\')">ℹ️ Info</button>') +
+                card('Aide à domicile','APA, services d\'aide — renseignements sur vos droits','<button class="btn-act btn-act-info" onclick="alert(\'Contactez le CCAS de votre mairie ou le point d\\\'information seniors de votre département.\')">ℹ️ Info</button>') +
                 card('Bibliothèque','Portage de livres à domicile','<button class="btn-act btn-act-info" onclick="alert(\'Contactez la médiathèque ou la mairie de votre commune.\')">ℹ️ Info</button>') +
-                card('Téléassistance','Bracelet d\'alarme — renseignez-vous auprès de votre caisse de retraite','<button class="btn-act btn-act-info" onclick="alert(\'Contactez votre caisse de retraite ou le 3977 pour les aides.\')">ℹ️ Info</button>');
+                card('Téléassistance','Bracelet d\'alarme — renseignez-vous auprès de votre caisse de retraite','<button class="btn-act btn-act-info" onclick="alert(\'Contactez votre caisse de retraite ou le CCAS de votre mairie pour les aides.\')">ℹ️ Info</button>');
             zone.innerHTML = html;
             document.getElementById('details').style.display = 'flex';
             obtenirMeteo();
@@ -1216,7 +1222,7 @@
                     var fait = (m.jourDernierePrise === auj);
                     var label = m.heure ? 'À prendre à ' + m.heure : 'Heure non précisée';
                     html += card(
-                        'Médicament ' + (i+1),
+                        (m.nom || 'Médicament ' + (i+1)),
                         label,
                         '<button class="btn-act btn-act-pris '+(fait?'fait':'')+'" onclick="marquerMed('+i+')">'+(fait?'✅ Pris aujourd\'hui':'⬜ Marquer comme pris')+'</button>'
                     );
@@ -1231,7 +1237,7 @@
     /* Fabrique une info-card */
     function card(nom, sub, actionHtml, warn) {
         return '<div class="info-card'+(warn?' style="border-color:#F0D080;"':'')+'">' +
-            '<div style="flex:1;min-width:0;">' +
+            '<div style="flex:1 1 170px;min-width:0;">' +
             '<span class="info-card-nom">'+nom+'</span>' +
             (sub ? '<span class="info-card-sub">'+sub+'</span>' : '') +
             '</div>' +
@@ -1428,7 +1434,7 @@
             now.getHours().toString().padStart(2,'0') + ':' + now.getMinutes().toString().padStart(2,'0');
         document.getElementById('accueil-header').innerText = db.prenom
             ? salutation() + ', ' + db.prenom + ' 👋'
-            : salutation() + ' — pensez à compléter vos réglages ⚙️';
+            : salutation() + ' !';
     }
     setInterval(majEnTete, 1000);
     majEnTete();
@@ -1457,7 +1463,8 @@
         var html = '';
         db.meds.forEach(function(m, i) {
             html += '<div class="ligne-med">' +
-                '<input type="time" class="champ" id="m-heure-'+i+'" value="'+esc(m.heure)+'" style="max-width:140px;">' +
+                '<input type="text" class="champ" id="m-nom-'+i+'" value="'+esc(m.nom||'')+'" placeholder="Nom du médicament">' +
+                '<input type="time" class="champ" id="m-heure-'+i+'" value="'+esc(m.heure)+'" style="max-width:130px;">' +
                 '<button class="btn-suppr" onclick="supprimerMed('+i+')" title="Supprimer">🗑</button>' +
             '</div>';
         });
@@ -1473,7 +1480,7 @@
         renderContacts();
     }
     function ajouterMedicament() {
-        db.meds.push({ heure: '08:00', jourDernierePrise: '' });
+        db.meds.push({ nom: '', heure: '08:00', jourDernierePrise: '' });
         renderMeds();
     }
     function supprimerMed(i) {
@@ -1518,7 +1525,7 @@
                     html += card(c.nom, '⚠️ Numéro manquant — ajoutez-le dans ⚙️', '<span class="btn-act btn-act-warn">Compléter</span>', true);
                 }
             });
-            if (!nb) html = '<div style="background:var(--blanc);border:1.5px dashed var(--bordure);border-radius:var(--rayon);padding:28px 22px;text-align:center;margin-top:10px;"><div style="font-size:36px;margin-bottom:12px;">👤</div><div style="font-size:18px;font-weight:600;color:var(--texte);margin-bottom:8px;">Aucun contact enregistré</div><div style="font-size:15px;color:var(--texte-deux);line-height:1.6;">Appuyez sur ⚙️ en haut à gauche<br>pour ajouter vos proches.</div></div>';
+            if (!nb) html = '<div style="background:var(--blanc);border:1.5px dashed var(--bordure);border-radius:var(--rayon);padding:28px 22px;text-align:center;margin-top:10px;"><div style="font-size:36px;margin-bottom:12px;">👤</div><div style="font-size:18px;font-weight:600;color:var(--texte);margin-bottom:8px;">Aucun contact enregistré</div><div style="font-size:15px;color:var(--texte-deux);line-height:1.6;">Appuyez sur « ⚙️ Mes infos »<br>en haut à droite pour ajouter vos proches.</div></div>';
         }
 
         else if (type === 'sortir') {
@@ -1533,19 +1540,19 @@
             }
             html =
                 card('Tango','Jeunes étudiants à domicile — compagnie, courses, promenades', btnAsso('0173732965','https://www.tango-seniors.fr')) +
-                card('Petits Frères des Pauvres','Bénévoles de confiance — visites, sorties, vacances', btnAsso('0800833822','https://www.petitsfreresdespauvres.fr')) +
+                card('Petits Frères des Pauvres','Bénévoles de confiance — visites, sorties, vacances', btnAsso('','https://www.petitsfreresdespauvres.fr')) +
                 card("Solitud'Écoute","Une oreille amicale, gratuit, 7j/7", btnAsso('0800474788','')) +
                 card('Monalisa','900 équipes citoyennes partout en France', btnAsso('','https://www.monalisa-asso.fr')) +
                 card('Ensemble2générations','Compagnie intergénérationnelle de quartier', btnAsso('','https://ensemble2generations.fr')) +
-                card('Club Senior mairie','Activités locales organisées par la mairie', btnAsso('3939',''));
+                card('Club Senior mairie','Activités locales organisées par la mairie','<button class="btn-act btn-act-info" onclick="alert(\'Renseignez-vous à l\\\'accueil de votre mairie ou auprès du CCAS.\')">ℹ️ Info</button>');
         }
 
         else if (type === 'quartier') {
             html = '<div id="meteo-res"><div style="color:var(--texte-deux);font-size:15px;padding:10px 0;">⏳ Chargement de la météo…</div></div>' +
-                card('Portage de repas','Repas livrés à domicile — contactez votre CCAS local','<a href="tel:3977" class="btn-act btn-act-info">📞 3977</a>') +
-                card('Aide à domicile','APA, services d\'aide — renseignements sur vos droits','<a href="tel:3977" class="btn-act btn-act-info">📞 3977</a>') +
+                card('Portage de repas','Repas livrés à domicile — contactez votre CCAS local','<button class="btn-act btn-act-info" onclick="alert(\'Contactez le CCAS de votre mairie : il organise le portage de repas.\')">ℹ️ Info</button>') +
+                card('Aide à domicile','APA, services d\'aide — renseignements sur vos droits','<button class="btn-act btn-act-info" onclick="alert(\'Contactez le CCAS de votre mairie ou le point d\\\'information seniors de votre département.\')">ℹ️ Info</button>') +
                 card('Bibliothèque','Portage de livres à domicile','<button class="btn-act btn-act-info" onclick="alert(\'Contactez la médiathèque ou la mairie de votre commune.\')">ℹ️ Info</button>') +
-                card('Téléassistance','Bracelet d\'alarme — renseignez-vous auprès de votre caisse de retraite','<button class="btn-act btn-act-info" onclick="alert(\'Contactez votre caisse de retraite ou le 3977 pour les aides.\')">ℹ️ Info</button>');
+                card('Téléassistance','Bracelet d\'alarme — renseignez-vous auprès de votre caisse de retraite','<button class="btn-act btn-act-info" onclick="alert(\'Contactez votre caisse de retraite ou le CCAS de votre mairie pour les aides.\')">ℹ️ Info</button>');
             zone.innerHTML = html;
             document.getElementById('details').style.display = 'flex';
             obtenirMeteo();
@@ -1560,7 +1567,7 @@
                     var fait = (m.jourDernierePrise === auj);
                     var label = m.heure ? 'À prendre à ' + m.heure : 'Heure non précisée';
                     html += card(
-                        'Médicament ' + (i+1),
+                        (m.nom || 'Médicament ' + (i+1)),
                         label,
                         '<button class="btn-act btn-act-pris '+(fait?'fait':'')+'" onclick="marquerMed('+i+')">'+(fait?'✅ Pris aujourd\'hui':'⬜ Marquer comme pris')+'</button>'
                     );
@@ -1575,7 +1582,7 @@
     /* Fabrique une info-card */
     function card(nom, sub, actionHtml, warn) {
         return '<div class="info-card'+(warn?' style="border-color:#F0D080;"':'')+'">' +
-            '<div style="flex:1;min-width:0;">' +
+            '<div style="flex:1 1 170px;min-width:0;">' +
             '<span class="info-card-nom">'+nom+'</span>' +
             (sub ? '<span class="info-card-sub">'+sub+'</span>' : '') +
             '</div>' +
